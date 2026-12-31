@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Life Simulation Studio</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon192.png">
+<style>
+:root{--bg:#171327;--card:#231d3a;--ink:#f1ecff;--mute:#aaa0c8;--line:#41366a;--acc:#e8b85c;color-scheme:dark}
+[data-t=minimal]{--bg:#f6f7f9;--card:#fff;--ink:#1c2330;--mute:#5d687a;--line:#d8dde6;--acc:#3457d5;color-scheme:light}
+[data-t=future]{--bg:#071c24;--card:#0d2a35;--ink:#e3fbff;--mute:#8bb8c2;--line:#1d4c5b;--acc:#4fe0d0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;display:flex;min-height:100vh}
+h1,h2,h3{font-family:Georgia,serif;margin:.2em 0 .6em}
+nav{width:190px;padding:16px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 11px}
+button{cursor:pointer}button.p{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:700}
+nav button{text-align:left;border:0;background:none;white-space:nowrap}nav button.on{background:var(--card);color:var(--acc)}
+main{flex:1;padding:24px;max-width:900px;min-width:0}
+.row{border-bottom:1px solid var(--line);padding:12px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>div{flex:1;min-width:180px}
+small{color:var(--mute);display:block;white-space:pre-wrap}
+.bar{height:10px;background:var(--line);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.sheet{background:var(--card);border:2px solid var(--acc);border-radius:14px;padding:20px;margin-bottom:20px}
+label{display:block;margin:8px 0}label input,label select,label textarea{display:block;width:100%}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(440px,94vw)}
+@media(max-width:700px){body{display:block}nav{position:fixed;bottom:0;left:0;right:0;width:auto;flex-direction:row;overflow-x:auto;background:var(--bg);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}main{padding:16px 16px 90px}}
+</style></head><body><nav id="nav"></nav><main id="main">Loading…</main><dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),today=()=>new Date().toLocaleDateString('en-CA');
+const N=['name','Name'],D=['desc','Notes','textarea'],A=['attr','Attribute','attr'],X=['xp','XP reward','number',25],S=['status','Status','select',['Active','Paused','Completed','Archived']];
+const C={
+quests:['Quests','Complete',[N,D,['type','Type','select',['One-time','Daily','Weekly','Monthly','Long-term']],['difficulty','Difficulty','select',['Very easy','Easy','Moderate','Challenging','Difficult','Major undertaking']],X,A,['due','Deadline','date'],S]],
+habits:['Habits','Log today',[N,D,['schedule','Schedule (your words)'],X,A,S]],
+goals:['Goals','Complete',[N,D,['progress','Progress %','number',0],['due','Deadline','date'],X,A,S]],
+skills:['Skills','Practised',[N,D,['level','Proficiency','select',['Unexplored','Beginner','Developing','Intermediate','Advanced','Highly proficient','Mastered']],['needs','Prerequisite skill'],X,A]],
+achievements:['Achievements','Unlock',[N,D,X,A]],
+rewards:['Rewards','Claim',[N,D]],
+chapters:['Life chapters','Close chapter',[N,D,['due','Start date','date'],S]],
+journal:['Journal','',[N,['due','Date','date'],['mood','Mood'],['desc','What happened? What are you proud of?','textarea']]],
+attributes:['Attributes','',[N,D]]};
+const stores=[...Object.keys(C),'xp','settings'];let db,data={},page='home',q='';
+const req=r=>new Promise((y,n)=>{r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)});
+const put=async(s,o)=>{await req(db.transaction(s,'readwrite').objectStore(s).put(o))};
+const del=async(s,id)=>{await req(db.transaction(s,'readwrite').objectStore(s).delete(id))};
+async function load(){for(const s of stores)data[s]=await req(db.transaction(s).objectStore(s).getAll())}
+const me=()=>data.settings[0]||{id:'me',name:'Player One',motto:'Progress counts.',title:'The Explorer',theme:'fantasy',accent:'',base:100,step:50};
+const total=a=>data.xp.filter(t=>!a||t.attr===a).reduce((n,t)=>n+t.amount,0);
+function level(x){let l=1,need=+me().base||100;const step=Math.max(0,+me().step||0);while(x>=need){x-=need;l++;need+=step}return{l,x,need}}
+const bar=(v,m)=>`<div class="bar"><i style="width:${Math.min(100,v/m*100)}%"></i></div>`;
+const gain=(amount,source,attr)=>put('xp',{id:uid(),date:today(),amount:Math.max(0,+amount||0),source,attr:attr||''});
+const doneToday=(k,r)=>k==='habits'||k==='skills'?r.last===today():!!r.awarded;
+function row(k,r){const a=data.attributes.find(a=>a.id===r.attr);let extra='';
+if(k==='attributes'){const L=level(total(r.id));extra=`<small>Level ${L.l}, ${L.x}/${L.need} XP</small>${bar(L.x,L.need)}`}
+if(k==='goals')extra=bar(+r.progress||0,100);
+const info=[r.type,r.difficulty,r.schedule,r.level,r.needs&&'Needs '+r.needs,r.status,r.mood,r.due,a&&a.name,r.log&&r.log.length+' days logged'].filter(Boolean).join(', ');
+const act=C[k][1],done=doneToday(k,r),paused=r.status==='Paused'||r.status==='Archived';
+return`<div class="row"><div><b>${esc(r.name)}</b><small>${esc(info)}</small><small>${esc(r.desc)}</small>${extra}</div>
+${act&&!paused?(done?`<small>Done ✓</small>${k==='quests'?`<button data-a="repeat" data-id="${esc(r.id)}">Repeat</button>`:''}`:`<button class="p" data-a="done" data-id="${esc(r.id)}">${act}</button>`):''}
+<button data-a="edit" data-id="${esc(r.id)}">Edit</button><button data-a="del" data-id="${esc(r.id)}">Delete</button></div>`}
+function render(){const p=me();document.documentElement.dataset.t=p.theme;document.documentElement.style.cssText=p.accent?'--acc:'+p.accent:'';
+const tabs={home:'Home',...Object.fromEntries(Object.entries(C).map(([k,v])=>[k,v[0]])),calendar:'Agenda',stats:'Statistics',settings:'Settings'};
+$('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-go="${k}" class="${k===page?'on':''}">${v}</button>`).join('');
+let h=`<h1>${tabs[page]}</h1>`;const L=level(total());
+if(page==='home'){h=`<div class="sheet"><h1>${esc(p.name)}</h1><p>${esc(p.title)}. ${esc(p.motto)}</p><h2>Level ${L.l}</h2>${bar(L.x,L.need)}<small>${L.x}/${L.need} XP to next level, ${total()} total</small></div>
+<button class="p" data-a="new" data-k="quests">New quest</button> <button data-a="log">Log activity</button><h2>Active quests</h2>${data.quests.filter(r=>!r.awarded&&r.status==='Active').map(r=>row('quests',r)).join('')||'<p>No active quests. Add one when you feel like it.</p>'}<h2>Habits</h2>${data.habits.filter(r=>r.status==='Active').map(r=>row('habits',r)).join('')||'<p>No habits yet.</p>'}`}
+else if(C[page])h+=`<button class="p" data-a="new" data-k="${page}">Add new</button> <input id="q" placeholder="Search" value="${esc(q)}"><div id="list">${list()}</div>`;
+else if(page==='calendar')h+=['quests','goals','chapters','journal'].flatMap(k=>data[k].filter(r=>r.due).map(r=>[r.due,r.name,C[k][0]])).sort().map(e=>`<div class="row"><div><b>${esc(e[0])}</b> ${esc(e[1])}<small>${e[2]}</small></div></div>`).join('')||'<p>Give a quest or goal a date and it shows up here.</p>';
+else if(page==='stats'){const m=today().slice(0,7),sum=data.xp.filter(t=>t.date.startsWith(m)).reduce((n,t)=>n+t.amount,0);
+h+=`<p>This month: ${sum} XP. All time: ${total()} XP. Quests done: ${data.quests.filter(r=>r.awarded).length}. Goals done: ${data.goals.filter(r=>r.awarded).length}.</p><h2>Attributes</h2>${data.attributes.map(a=>`<small>${esc(a.name)}: ${total(a.id)} XP</small>${bar(total(a.id),total()||1)}`).join('')}<h2>XP history</h2>`+[...data.xp].reverse().map(t=>`<div class="row"><div>${esc(t.source)}<small>${esc(t.date)}, +${+t.amount} XP</small></div><button data-a="unxp" data-id="${esc(t.id)}">Remove</button></div>`).join('')}
+else h+=`<form id="set">${[['name','Name'],['title','Title'],['motto','Motto'],['base','XP for level 2'],['step','Extra XP per level'],['accent','Accent colour (hex, optional)']].map(([k,l])=>`<label>${l}<input name="${k}" value="${esc(p[k])}"></label>`).join('')}<label>Theme<select name="theme">${['fantasy','minimal','future'].map(t=>`<option ${t===p.theme?'selected':''}>${t}</option>`).join('')}</select></label><button class="p">Save settings</button></form><h2>Backup</h2><button data-a="export">Export backup</button><label>Restore: merge<input type="file" accept=".json" data-mode="merge"></label><label>Restore: replace everything<input type="file" accept=".json" data-mode="replace"></label>`;
+$('#main').innerHTML=h}
+const list=()=>data[page].filter(r=>(r.name+' '+r.desc).toLowerCase().includes(q.toLowerCase())).map(r=>row(page,r)).join('')||'<p>Nothing here yet.</p>';
+function form(k,r,fields){const d=$('#dlg');d.innerHTML=`<form method="dialog">${fields.map(([n,l,t,o])=>{const v=r[n]??(t==='number'?o:'');let i;
+if(t==='textarea')i=`<textarea name="${n}">${esc(v)}</textarea>`;
+else if(t==='select')i=`<select name="${n}">${o.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('')}</select>`;
+else if(t==='attr')i=`<select name="${n}"><option value="">None</option>${data.attributes.map(a=>`<option value="${esc(a.id)}" ${a.id===v?'selected':''}>${esc(a.name)}</option>`).join('')}</select>`;
+else i=`<input name="${n}" type="${t||'text'}" value="${esc(v)}" ${n==='name'?'required':''} ${t==='number'?'min="0"':''}>`;
+return`<label>${l}${i}</label>`}).join('')}<button class="p">Save</button> <button value="x" formnovalidate>Cancel</button></form>`;
+d.firstChild.onsubmit=async e=>{if(e.submitter.value==='x')return;const o={...r,...Object.fromEntries(new FormData(e.target))};
+if(k)await put(k,{...o,id:r.id||uid()});else await gain(o.xp,o.name,o.attr);await load();render()};d.showModal()}
+function download(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'lss',v:1,data})],{type:'application/json'}));a.download=`life-sim-${today()}.json`;a.click()}
+let busy=false;
+document.onclick=async e=>{const b=e.target.closest('button');if(!b||busy)return;const{go,a,id,k=page==='home'?null:page}=b.dataset;
+if(go){page=go;q='';return render()}if(!a)return;
+if(a==='new')return form(k,{},C[k][2]);if(a==='log')return form(null,{},[N,X,A]);if(a==='export')return download();
+const kind=Object.keys(C).find(s=>data[s].some(r=>r.id===id)),r=kind&&data[kind].find(r=>r.id===id);
+if(a==='edit')return form(kind,r,C[kind][2]);busy=true;
+if(a==='unxp'&&confirm('Remove this XP entry?'))await del('xp',id);
+if(a==='del'&&confirm('Delete this? This cannot be undone.'))await del(kind,id);
+if(a==='repeat')await put(kind,{...r,awarded:false,status:'Active'});
+if(a==='done'){if(r.xp)await gain(r.xp,r.name,r.attr);
+const o={...r};if(kind==='habits'||kind==='skills'){o.last=today();o.log=[...(r.log||[]),today()]}else{o.awarded=true;if(o.status)o.status='Completed';if(kind==='goals')o.progress=100}await put(kind,o)}
+await load();render();busy=false};
+document.oninput=e=>{if(e.target.id==='q'){q=e.target.value;$('#list').innerHTML=list()}};
+document.onsubmit=async e=>{if(e.target.id!=='set')return;e.preventDefault();await put('settings',{...me(),...Object.fromEntries(new FormData(e.target))});await load();render()};
+document.onchange=async e=>{const mode=e.target.dataset.mode,f=e.target.files?.[0];if(!mode||!f)return;
+try{const j=JSON.parse(await f.text());if(j.app!=='lss'||!stores.every(s=>Array.isArray(j.data[s])&&j.data[s].every(r=>r.id)))throw 0;
+if(!confirm(`Import ${stores.reduce((n,s)=>n+j.data[s].length,0)} records (${mode})?`))return;
+if(mode==='replace')download();
+const t=db.transaction(stores,'readwrite');for(const s of stores){const o=t.objectStore(s);if(mode==='replace')o.clear();j.data[s].forEach(r=>o.put(r))}
+await new Promise((y,n)=>{t.oncomplete=y;t.onabort=n});await load();render()}catch{alert('That file is not a valid backup. Nothing was changed.')}};
+(async()=>{const o=indexedDB.open('life_simulation_studio_db',1);o.onupgradeneeded=()=>stores.forEach(s=>o.result.createObjectStore(s,{keyPath:'id'}));db=await req(o);await load();
+if(!data.settings.length){await put('settings',me());for(const n of['Intellectual','Physical','Creative','Social','Personal'])await put('attributes',{id:n.toLowerCase(),name:n,desc:''});await load()}
+render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')})().catch(()=>$('#main').textContent='Storage is unavailable. Open this over HTTPS outside private browsing.');
+</script></body></html>
